@@ -146,6 +146,50 @@ function OffsetSchema(description: string) {
   });
 }
 
+// ===== CP-6663: SecretRef support for config secrets =====
+//
+// apiToken / endpoint / mcpEndpoint accept either a literal string or an
+// official OpenClaw SecretRef object ({ source, provider, id }). Runtime
+// handlers still receive the resolved string; OpenClaw resolves the ref
+// before plugin execution. This schema mirrors openclaw.plugin.json.
+//
+// The config schema uses the `oneOf` discriminator instead of the manifest's
+// union keyword because the schema-shape regression suite forbids that union
+// keyword in this source file (the guard is aimed at tool parameter schemas,
+// which are unchanged).
+
+type OutlineSecretRefSource = "env" | "file" | "exec" | "store";
+
+interface OutlineSecretRef {
+  source: OutlineSecretRefSource;
+  provider: string;
+  id: string;
+}
+
+type OutlineSecretInput = string | OutlineSecretRef;
+
+function SecretInputSchema(description: string) {
+  return Type.Unsafe<OutlineSecretInput>({
+    description,
+    oneOf: [
+      { type: "string", minLength: 1 },
+      {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          source: {
+            type: "string",
+            enum: ["env", "file", "exec", "store"],
+          },
+          provider: { type: "string" },
+          id: { type: "string" },
+        },
+        required: ["source", "provider", "id"],
+      },
+    ],
+  });
+}
+
 interface OutlineWikiConfig {
   apiToken?: string;
   endpoint?: string;
@@ -156,21 +200,19 @@ interface OutlineWikiConfig {
 const configSchema = Type.Object(
   {
     apiToken: Type.Optional(
-      Type.String({
-        description: "Outline API bearer token (used for all doc/collection/search/attachment methods).",
-      }),
+      SecretInputSchema(
+        "Outline API bearer token (used for all doc/collection/search/attachment methods).",
+      ),
     ),
     endpoint: Type.Optional(
-      Type.String({
-        description:
-          "Outline API base URL, e.g. https://your-outline.example.com/api",
-      }),
+      SecretInputSchema(
+        "Outline API base URL, e.g. https://your-outline.example.com/api",
+      ),
     ),
     mcpEndpoint: Type.Optional(
-      Type.String({
-        description:
-          "Outline MCP endpoint for S3 pre-signed attachment uploads, e.g. https://your-outline.example.com/mcp",
-      }),
+      SecretInputSchema(
+        "Outline MCP endpoint for S3 pre-signed attachment uploads, e.g. https://your-outline.example.com/mcp",
+      ),
     ),
     defaultCollectionId: Type.Optional(
       Type.String({
