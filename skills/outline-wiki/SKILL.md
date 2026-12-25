@@ -309,17 +309,21 @@ outline_rev_log { documentId: "<doc-uuid>", limit: 10 }
 
    **改坏后救不回来**: 落库已被改写, 再用同一份原文做 `findText` 会 `404 not_found` —— 只能用 `editMode: "replace"` 整篇回写 + 逐行 diff 自救. 所以**先写对**比事后救便宜得多.
 
+   **容器块内「仅改 inline mark、文字不变」会被服务端丢弃 (TD-485 实测)**: patch 只去/加 inline mark (粗体 / 斜体 / code), 替换前后文字内容不变, 且目标在**列表 / 引用等容器块**内时, Outline 可能返回 `200 ok:true`、`revision` 仍 +1, 但**正文其实没变** (no-op). 顶级段落内的 mark-only 替换正常落盘. 遇到这种情况不要重试原 patch, 直接改用 `editMode: "replace"` 整篇回写.
+
 8. **`editMode=patch` 护栏 (v0.5.3+)**: 插件现在自带两层护栏, MCP 与 CLI 行为一致.
 
    - **提交前**: 插件先读一次正文, 要求 `findText` **恰好命中一次** (字面匹配, 非模糊).
      - 命中 0 次 → 直接报错, **不发出 update 调用** (错误里带 `404 not_found` 字样)
      - 命中 >1 次 → 直接报错, **不发出 update 调用** (错误里带 `matched N times` 字样) — 因为服务端只替换**第一个**命中, 重复锚点会改错地方
    - **提交后**: 插件回读正文, 比对被替换区域与提交文本.
-     - 一致 → `patchVerification.verified: true`
+     - 一致 → `patchVerification.verified: true` (只认**变化区域**内的命中)
      - 只是被服务端常规归一化 (如 `_italic_` → `*italic*`) → `verified: true` + `normalized: true`, **不算错**
      - 真被改写 (如 code span 错位) → `verified: false` + `warnings[]` 明确告警, `storedRegion` 给出服务端实际存了什么
+     - 正文未变 (after==before, revision 递增但正文没变) → `verified: false` + `noop: true` + `warnings[]` 写明「正文未变, 改 editMode=replace」
+     - **`verified: true` 仍可能被正文既有子串假正** (TD-485): 替换文本若是正文里本来就有的子串, 旧版 `after.includes(submitted)` 不看变化区域就会误判成功 → **写后必须用 `outline_doc_get` 回读目标行**, 确认 before/after 正文确有变化, 不能只看 `verified` / `revision`.
 
-   调用方看到 `patchVerification.verified: false` 时**不要再用旧锚点 patch** (锚点已失效), 应改用 `editMode: "replace"` 整篇回写.
+   调用方看到 `patchVerification.verified: false` 时**不要再用旧锚点 patch** (锚点已失效), 应改用 `editMode: "replace"` 整篇回写; 若 `storedRegion` 为空, 正文可能根本没变, 按 no-op 处理并改用 `editMode: "replace"`.
 
 ---
 

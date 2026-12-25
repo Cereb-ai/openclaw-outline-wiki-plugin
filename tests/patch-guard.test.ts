@@ -190,6 +190,80 @@ describe("CP-3689: patch guardrail — unit level", () => {
     });
   });
 
+  // TD-485 → TD-487: no-op detection + region-scoped exact/normalized.
+  describe("TD-487: no-op detection and changed-region criteria", () => {
+    test("no-op: body unchanged (list mark-only patch dropped) → verified:false + noop, reason says no-op/replace", () => {
+      const before = "* 行 Z: **重点** 文本 token=1";
+      const result = verifyPatch(before, before, "重点 文本 token=1");
+      expect(result.verified).toBe(false);
+      expect(result.exact).toBe(false);
+      expect(result.normalized).toBe(false);
+      expect(result.noop).toBe(true);
+      expect(result.reason).toMatch(/no-op/i);
+      expect(result.reason).toContain("unchanged");
+      expect(result.reason).toContain("revision");
+      expect(result.reason).toContain("container");
+      expect(result.reason).toContain('editMode: "replace"');
+      expect(result.reason).not.toContain("the document WAS updated");
+    });
+
+    test("substring false positive: submitted is already a substring of the unchanged body → verified:false", () => {
+      const before = "* 目标行 X: **prod/files/alerts.yaml**：说明";
+      const result = verifyPatch(before, before, "prod/files/alerts.yaml");
+      expect(result.verified).toBe(false);
+      expect(result.exact).toBe(false);
+      expect(result.normalized).toBe(false);
+      expect(result.noop).toBe(true);
+    });
+
+    test("substring false positive: change landed elsewhere, submitted is pre-existing substring → verified:false", () => {
+      const before =
+        "* 目标行 X: **prod/files/alerts.yaml**：说明\n\n* 另一行: OLD";
+      const after =
+        "* 目标行 X: **prod/files/alerts.yaml**：说明\n\n* 另一行: NEW";
+      const result = verifyPatch(before, after, "prod/files/alerts.yaml");
+      expect(result.verified).toBe(false);
+      expect(result.exact).toBe(false);
+      expect(result.normalized).toBe(false);
+      expect(result.noop).toBe(true);
+    });
+
+    test("normal replacement: text change lands in the changed region → verified + exact", () => {
+      const result = verifyPatch(
+        "intro\n\nTHE ANCHOR\n\noutro",
+        "intro\n\nnew wording\n\noutro",
+        "new wording",
+      );
+      expect(result.verified).toBe(true);
+      expect(result.exact).toBe(true);
+      expect(result.normalized).toBe(false);
+      expect(result.noop).toBe(false);
+    });
+
+    test("normal replacement sharing a prefix with the old anchor → verified + exact", () => {
+      const result = verifyPatch(
+        "line token=OLD",
+        "line token=NEW",
+        "token=NEW",
+      );
+      expect(result.verified).toBe(true);
+      expect(result.exact).toBe(true);
+      expect(result.noop).toBe(false);
+    });
+
+    test("normalization: benign markdown rewrite in changed region → verified + normalized", () => {
+      const result = verifyPatch(
+        "before anchor",
+        "before *italic* tail",
+        "_italic_ tail",
+      );
+      expect(result.verified).toBe(true);
+      expect(result.exact).toBe(false);
+      expect(result.normalized).toBe(true);
+      expect(result.noop).toBe(false);
+    });
+  });
+
   describe("diffRegion", () => {
     test("isolates the changed region", () => {
       const region = diffRegion("aaaBBBccc", "aaaXXXccc");
@@ -355,6 +429,68 @@ describe("CP-3689: patch guardrail — MCP path (outline_doc_update)", () => {
     expect(details.patchVerification.verified).toBe(true);
     expect(details.patchVerification.normalized).toBe(true);
     expect(details.warnings).toBeUndefined();
+  });
+
+  test("post-submit: no-op (body unchanged) → verified:false, noop:true, warning tells to use replace", async () => {
+    const body = "* 行 Z: **重点** 文本 token=1";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(docInfoResponse(body))
+      .mockResolvedValueOnce(updateResponse())
+      .mockResolvedValueOnce(docInfoResponse(body));
+    vi.stubGlobal("fetch", fetchMock);
+    const tool = getTool("outline_doc_update");
+
+    const result = await tool.execute("test-call-id", {
+      id: "doc-id",
+      text: "重点 文本 token=1",
+      editMode: "patch",
+      findText: "**重点** 文本 token=1",
+    });
+
+    const details = unwrapDetails(result);
+    expect(details.ok).toBe(true);
+    expect(details.patchVerification).toMatchObject({
+      verified: false,
+      exact: false,
+      normalized: false,
+      skipped: false,
+      noop: true,
+    });
+    expect(details.patchVerification.reason).toContain("no-op");
+    expect(details.warnings.join(" ")).toContain("unchanged");
+    expect(details.warnings.join(" ")).toContain('editMode: "replace"');
+  });
+
+  test("post-submit: substring false positive (pre-existing text, change elsewhere) → verified:false", async () => {
+    const before =
+      "* 目标行 X: **prod/files/alerts.yaml**：说明\n\n* 另一行: OLD";
+    const after =
+      "* 目标行 X: **prod/files/alerts.yaml**：说明\n\n* 另一行: NEW";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(docInfoResponse(before))
+      .mockResolvedValueOnce(updateResponse())
+      .mockResolvedValueOnce(docInfoResponse(after));
+    vi.stubGlobal("fetch", fetchMock);
+    const tool = getTool("outline_doc_update");
+
+    const result = await tool.execute("test-call-id", {
+      id: "doc-id",
+      text: "prod/files/alerts.yaml",
+      editMode: "patch",
+      findText: "OLD",
+    });
+
+    const details = unwrapDetails(result);
+    expect(details.ok).toBe(true);
+    expect(details.patchVerification).toMatchObject({
+      verified: false,
+      exact: false,
+      normalized: false,
+      noop: true,
+    });
+    expect(details.warnings.join(" ")).toContain("no-op");
   });
 
   test("post-submit: read-back fails → skipped=true, not a false corruption report", async () => {
@@ -530,6 +666,49 @@ describe("CP-3689: patch guardrail — CLI path (outline-tool doc.update)", () =
     expect(details.ok).toBe(true);
     expect(details.patchVerification.verified).toBe(false);
     expect(details.warnings.join(" ")).toContain("does not match the submitted replacement text");
+  });
+
+  test("CLI: no-op (body unchanged) → noop:true + warnings identical to the MCP path", async () => {
+    const body = "* 行 Z: **重点** 文本 token=1";
+    const args = {
+      id: "doc-id",
+      text: "重点 文本 token=1",
+      editMode: "patch",
+      findText: "**重点** 文本 token=1",
+    };
+
+    // CLI path
+    const cliFetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(docInfoResponse(body))
+      .mockResolvedValueOnce(updateResponse())
+      .mockResolvedValueOnce(docInfoResponse(body));
+    vi.stubGlobal("fetch", cliFetchMock);
+    const cliResult: any = await dispatchDoc("update", args, cfg);
+    const cliDetails = JSON.parse(cliResult.content[0].text);
+
+    // MCP path
+    const mcpFetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(docInfoResponse(body))
+      .mockResolvedValueOnce(updateResponse())
+      .mockResolvedValueOnce(docInfoResponse(body));
+    vi.stubGlobal("fetch", mcpFetchMock);
+    const tool = getTool("outline_doc_update");
+    const mcpResult = await tool.execute("test-call-id", args);
+    const mcpDetails = unwrapDetails(mcpResult);
+
+    expect(cliDetails.patchVerification.noop).toBe(true);
+    expect(mcpDetails.patchVerification.noop).toBe(true);
+    expect(cliDetails.patchVerification).toEqual(mcpDetails.patchVerification);
+    expect(cliDetails.warnings).toEqual(mcpDetails.warnings);
+    expect(cliDetails.patchVerification).toMatchObject({
+      verified: false,
+      exact: false,
+      normalized: false,
+      noop: true,
+    });
+    expect(cliDetails.warnings.join(" ")).toContain('editMode: "replace"');
   });
 
   test("CLI: non-patch modes are not guarded", async () => {

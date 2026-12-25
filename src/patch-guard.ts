@@ -58,6 +58,11 @@ export interface PatchVerificationResult {
   normalized: boolean;
   /** true = the read-back could not be performed at all. */
   skipped: boolean;
+  /** true = the write was a no-op: the server accepted the request (the
+   *  revision is bumped) but the body did not change, or the submitted text
+   *  was already present in the unchanged body and never landed in the
+   *  changed region. Callers should switch to `editMode: "replace"`. */
+  noop?: boolean;
   /** Machine-readable reason for `verified: false`. */
   reason?: string;
   /** Bounded preview of what the server actually stored. */
@@ -192,56 +197,159 @@ export function diffRegion(
 }
 
 /**
+ * True when `needle` has at least one occurrence in `haystack` overlapping
+ * the half-open interval `[regionStart, regionEnd)`.
+ */
+function occurrenceOverlapsRegion(
+  haystack: string,
+  needle: string,
+  regionStart: number,
+  regionEnd: number,
+): boolean {
+  if (needle.length === 0 || regionEnd <= regionStart) return false;
+  let idx = haystack.indexOf(needle);
+  while (idx !== -1) {
+    if (idx < regionEnd && idx + needle.length > regionStart) return true;
+    idx = haystack.indexOf(needle, idx + 1);
+  }
+  return false;
+}
+
+const PATCH_NOOP_REASON =
+  "no-op: the server accepted the update and bumped the revision, but the document body is unchanged — a mark-only " +
+  "patch (inline marks changed, text unchanged) inside a container block (list / blockquote) is dropped by the " +
+  "server, so nothing was stored. Do not retry this patch; use editMode: \"replace\" to rewrite the document.";
+
+const PATCH_PREEXISTING_SUBSTRING_REASON =
+  "no-op: the submitted replacement text already existed in the document before the update and the changed region " +
+  "does not contain it — a pre-existing substring is not proof that the patch landed. Re-read the document with " +
+  "`outline_doc_get` and use editMode: \"replace\" to make the change.";
+
+/**
  * POST-submit read-back check: compare the region the server stored with
  * the text we submitted.
  *
- * - verbatim hit anywhere in the new body → verified, exact.
- * - region differs only by markdown normalization → verified, normalized
- *   (the server rewrites `_italic_` → `*italic*`, `- item` → `* item`, … on
- *   every document; flagging those would make the guardrail pure noise).
- * - otherwise → NOT verified: the server changed the content we submitted
- *   (the `**`code`**` → `` `**code**` `` case).
+ * - body unchanged (after === before) → verified:false, noop:true. The
+ *   server bumps the revision even when it drops a mark-only patch inside a
+ *   container block (TD-485), so `revision` is NOT evidence of a write.
+ * - verbatim hit in the CHANGED region → verified, exact.
+ * - changed region differs only by markdown normalization → verified,
+ *   normalized (the server rewrites `_italic_` → `*italic*`, `- item` →
+ *   `* item`, … on every document; flagging those would make the guardrail
+ *   pure noise).
+ * - otherwise → NOT verified: either the submitted text was already a
+ *   substring of the unchanged body (no-op false positive), or the server
+ *   rewrote the content we submitted (the `**`code`**` → `` `**code**` ``
+ *   case).
  */
 export function verifyPatch(
   before: string,
   after: string,
   submitted: string,
 ): PatchVerificationResult {
-  if (typeof after !== "string" || typeof submitted !== "string") {
+  if (
+    typeof before !== "string" ||
+    typeof after !== "string" ||
+    typeof submitted !== "string"
+  ) {
     return {
       verified: false,
       exact: false,
       normalized: false,
       skipped: true,
+      noop: false,
       reason: "patch verification skipped: the document body could not be read back as a string.",
     };
   }
-  // (1) The submitted text is in the body VERBATIM → nothing was rewritten.
-  if (after.includes(submitted)) {
-    return { verified: true, exact: true, normalized: false, skipped: false };
+  // (0) No-op: the server accepted the write (revision bumped) but the body
+  //     came back byte-for-byte identical. Typical cause: a mark-only patch
+  //     inside a list / blockquote container block that the server merged
+  //     away. Never describe this as “updated”.
+  if (after === before) {
+    return {
+      verified: false,
+      exact: false,
+      normalized: false,
+      skipped: false,
+      noop: true,
+      reason: PATCH_NOOP_REASON,
+      storedRegion: "",
+    };
   }
-  // (2) The submitted text is in the body up to the server's routine
-  //     markdown normalization → benign, not a corruption.
-  const fingerprint = markdownFingerprint(submitted);
-  if (
-    fingerprint.length > 0 &&
-    markdownFingerprint(after).includes(fingerprint)
-  ) {
-    return { verified: true, exact: false, normalized: true, skipped: false };
-  }
-  // (3) Neither → the server changed the content we submitted. Report the
-  //     region it actually stored so the caller can see the damage.
+
+  // Only the region that actually changed is evidence of the write. A
+  // submitted string that merely matches unchanged text elsewhere (e.g. it
+  // was already a substring of the body) must NOT count as exact — that is
+  // the TD-485 false positive.
   const region = diffRegion(before, after);
+  const afterRegionStart = region.prefixLen;
+  const afterRegionEnd = afterRegionStart + region.afterRegion.length;
+
+  // (1) The submitted text landed VERBATIM in the changed region.
+  if (
+    occurrenceOverlapsRegion(
+      after,
+      submitted,
+      afterRegionStart,
+      afterRegionEnd,
+    ) &&
+    !region.beforeRegion.includes(submitted)
+  ) {
+    return {
+      verified: true,
+      exact: true,
+      normalized: false,
+      skipped: false,
+      noop: false,
+    };
+  }
+
+  // (2) The submitted text landed in the changed region up to the server's
+  //     routine markdown normalization → benign, not a corruption. Compare
+  //     in fingerprint space, still scoped to the changed region.
+  const fingerprint = markdownFingerprint(submitted);
+  if (fingerprint.length > 0) {
+    const fpBefore = markdownFingerprint(before);
+    const fpAfter = markdownFingerprint(after);
+    const fpRegion = diffRegion(fpBefore, fpAfter);
+    const fpRegionStart = fpRegion.prefixLen;
+    const fpRegionEnd = fpRegionStart + fpRegion.afterRegion.length;
+    if (
+      occurrenceOverlapsRegion(
+        fpAfter,
+        fingerprint,
+        fpRegionStart,
+        fpRegionEnd,
+      ) &&
+      !fpRegion.beforeRegion.includes(fingerprint)
+    ) {
+      return {
+        verified: true,
+        exact: false,
+        normalized: true,
+        skipped: false,
+        noop: false,
+      };
+    }
+  }
+
+  // (3) Neither → the change did not land as submitted. Distinguish a
+  //     pre-existing substring (no-op for the target region) from a genuine
+  //     server-side rewrite, and report what was actually stored.
+  const submittedPreexisted =
+    submitted.length > 0 && before.includes(submitted);
   return {
     verified: false,
     exact: false,
     normalized: false,
     skipped: false,
-    reason:
-      "the document WAS updated, but the stored text does not match the submitted replacement text — the Outline " +
-      "server rewrote the markdown (e.g. a code span nested inside bold is stored with the emphasis markers moved). " +
-      "The original anchor no longer matches, so the change cannot be undone with another patch; read the document, " +
-      "repair it with `editMode: \"replace\"`, and avoid nesting code spans inside bold markers.",
+    noop: submittedPreexisted,
+    reason: submittedPreexisted
+      ? PATCH_PREEXISTING_SUBSTRING_REASON
+      : "the document WAS updated, but the stored text does not match the submitted replacement text — the Outline " +
+        "server rewrote the markdown (e.g. a code span nested inside bold is stored with the emphasis markers moved). " +
+        "The original anchor no longer matches, so the change cannot be undone with another patch; read the document, " +
+        "repair it with `editMode: \"replace\"`, and avoid nesting code spans inside bold markers.",
     storedRegion: region.afterRegion.slice(0, MAX_STORED_REGION_PREVIEW),
   };
 }
@@ -313,6 +421,7 @@ export async function runPatchVerification(
       exact: false,
       normalized: false,
       skipped: true,
+      noop: false,
       reason:
         "patch verification skipped: the document could not be read back after the update (" +
         (err instanceof Error ? err.message : String(err)) +
