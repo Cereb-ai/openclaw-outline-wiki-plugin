@@ -150,7 +150,7 @@ function OffsetSchema(description: string) {
 
 // ===== CP-6663: SecretRef support for config secrets =====
 //
-// apiToken / endpoint / mcpEndpoint accept either a literal string or an
+// apiToken / endpoint accept either a literal string or an
 // official OpenClaw SecretRef object ({ source, provider, id }). Runtime
 // handlers still receive the resolved string; OpenClaw resolves the ref
 // before plugin execution. This schema mirrors openclaw.plugin.json.
@@ -195,7 +195,6 @@ function SecretInputSchema(description: string) {
 interface OutlineWikiConfig {
   apiToken?: string;
   endpoint?: string;
-  mcpEndpoint?: string;
   defaultCollectionId?: string;
 }
 
@@ -209,11 +208,6 @@ const configSchema = Type.Object(
     endpoint: Type.Optional(
       SecretInputSchema(
         "Outline API base URL, e.g. https://your-outline.example.com/api",
-      ),
-    ),
-    mcpEndpoint: Type.Optional(
-      SecretInputSchema(
-        "Outline MCP endpoint for S3 pre-signed attachment uploads, e.g. https://your-outline.example.com/mcp",
       ),
     ),
     defaultCollectionId: Type.Optional(

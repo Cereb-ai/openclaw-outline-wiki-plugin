@@ -1,4 +1,4 @@
-// CP-6663 — SecretRef support for apiToken / endpoint / mcpEndpoint.
+// CP-6663 — SecretRef support for apiToken / endpoint.
 //
 // The plugin config schema (both the static openclaw.plugin.json manifest and
 // the runtime TypeBox schema published via defineToolPlugin) must accept a
@@ -8,7 +8,7 @@
 //
 // Invalid values (wrong primitive, missing SecretRef fields, unknown source,
 // extra properties, empty string) must be rejected. The manifest also
-// declares the three paths in configContracts.secretInputs so OpenClaw knows
+// declares the two paths in configContracts.secretInputs so OpenClaw knows
 // where to resolve SecretRefs before invoking the plugin runtime.
 
 import { readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import { describe, expect, test } from "vitest";
 import plugin from "../src/index";
 import { getToolPluginMetadata } from "openclaw/plugin-sdk/tool-plugin";
 
-const SECRET_FIELDS = ["apiToken", "endpoint", "mcpEndpoint"] as const;
+const SECRET_FIELDS = ["apiToken", "endpoint"] as const;
 const VALID_SOURCES = ["env", "file", "exec", "store"] as const;
 
 const VALID_REF = {
@@ -69,10 +69,10 @@ const SCHEMAS: Array<[name: string, schema: unknown]> = [
 
 describe("CP-6663: outline plugin SecretRef config schema", () => {
   describe("manifest configContracts.secretInputs", () => {
-    test("declares apiToken / endpoint / mcpEndpoint with expected string", () => {
+    test("declares apiToken / endpoint with expected string", () => {
       const paths = manifest.configContracts?.secretInputs?.paths;
       expect(Array.isArray(paths)).toBe(true);
-      expect(paths).toHaveLength(3);
+      expect(paths).toHaveLength(2);
       for (const field of SECRET_FIELDS) {
         expect(paths).toContainEqual({
           path: field,
@@ -82,8 +82,8 @@ describe("CP-6663: outline plugin SecretRef config schema", () => {
     });
   });
 
-  describe("accepts literal strings for the three secret fields", () => {
-    test("empty config is valid (all three fields stay optional)", async () => {
+  describe("accepts literal strings for the two secret fields", () => {
+    test("empty config is valid (all fields stay optional)", async () => {
       for (const [name, schema] of SCHEMAS) {
         const result = await validate(schema, {});
         expect(result.ok, `${name} empty config`).toBe(true);
@@ -99,11 +99,10 @@ describe("CP-6663: outline plugin SecretRef config schema", () => {
       }
     });
 
-    test("all three fields accept strings together", async () => {
+    test("both fields accept strings together", async () => {
       const config = {
         apiToken: "inline-token",
         endpoint: "https://outline.example.test/api",
-        mcpEndpoint: "https://outline.example.test/mcp",
       };
       for (const [name, schema] of SCHEMAS) {
         const result = await validate(schema, config);
@@ -112,7 +111,7 @@ describe("CP-6663: outline plugin SecretRef config schema", () => {
     });
   });
 
-  describe("accepts valid SecretRef objects for the three secret fields", () => {
+  describe("accepts valid SecretRef objects for the two secret fields", () => {
     test("each field accepts a valid SecretRef for every source", async () => {
       for (const [name, schema] of SCHEMAS) {
         for (const field of SECRET_FIELDS) {
@@ -132,7 +131,6 @@ describe("CP-6663: outline plugin SecretRef config schema", () => {
       const config = {
         apiToken: VALID_REF,
         endpoint: "https://outline.example.test/api",
-        mcpEndpoint: { source: "file", provider: "mounted-json", id: "/outline/mcpEndpoint" },
       };
       for (const [name, schema] of SCHEMAS) {
         const result = await validate(schema, config);
@@ -141,7 +139,7 @@ describe("CP-6663: outline plugin SecretRef config schema", () => {
     });
   });
 
-  describe("rejects invalid values for the three secret fields", () => {
+  describe("rejects invalid values for the two secret fields", () => {
     const invalidValues: Array<[label: string, value: unknown]> = [
       ["empty string", ""],
       ["number", 123],

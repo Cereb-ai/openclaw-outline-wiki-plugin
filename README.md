@@ -78,7 +78,7 @@ systemctl --user restart openclaw-gateway.service
 The plugin reads config in this order (highest priority first):
 
 1. `plugins.entries.outline-wiki-openclaw-plugin.config` in `~/.openclaw/openclaw.json`
-2. Environment variables (`OUTLINE_API_TOKEN` / `OUTLINE_TOKEN`, `OUTLINE_ENDPOINT`, `OUTLINE_MCP_ENDPOINT`)
+2. Environment variables (`OUTLINE_API_TOKEN` / `OUTLINE_TOKEN`, `OUTLINE_ENDPOINT`)
 
 ### `~/.openclaw/openclaw.json`
 
@@ -91,7 +91,6 @@ The plugin reads config in this order (highest priority first):
         "config": {
           "apiToken": "<Outline API bearer token>",
           "endpoint": "https://your-outline.example.com/api",
-          "mcpEndpoint": "https://your-outline.example.com/mcp",
           "defaultCollectionId": "<optional UUID, used when outline_doc_create omits collectionId>"
         }
       }
@@ -106,7 +105,6 @@ The plugin reads config in this order (highest priority first):
 |---|---|---|---|
 | `OUTLINE_API_TOKEN` (or `OUTLINE_TOKEN`) | ✅ | — | Outline API bearer token |
 | `OUTLINE_ENDPOINT` | ✅ | — | Outline API base URL, e.g. `https://your-outline.example.com/api` |
-| `OUTLINE_MCP_ENDPOINT` | ❌ | same host as `OUTLINE_ENDPOINT` | MCP endpoint for S3 pre-signed attachment uploads |
 
 Any missing required variable → fail-fast at startup with an actionable error pointing at the missing field.
 
