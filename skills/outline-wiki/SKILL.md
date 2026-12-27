@@ -328,6 +328,19 @@ outline_rev_log { documentId: "<doc-uuid>", limit: 10 }
 
 ---
 
+## 配置 (env)
+
+| env | required | default | 说明 |
+|---|---|---|---|
+| `OUTLINE_API_TOKEN` | ✅ | — | Outline API bearer token |
+| `OUTLINE_TOKEN` | ✅ | — | 兼容别名——若 `OUTLINE_API_TOKEN` 未设则降级到此名（向后兼容老 env 块） |
+| `OUTLINE_ENDPOINT` | ✅ | — | Outline API base URL, e.g. `https://your-outline.example.com/api` |
+| `OUTLINE_DEFAULT_COLLECTION_ID` | ❌ | (空) | `outline_doc_create` 缺省 `collectionId` 时使用 |
+
+任一 required env 未设 → fail-fast 返清晰错误，不静默退化。
+
+**解析顺序 (env-first)**：优先 `process.env`，缺则回落 `~/.openclaw/openclaw.json` `plugins.entries.outline-wiki-openclaw-plugin.config`（文件缺失不报错）。CLI（`outline-tool`）与 OpenClaw 原生工具（named tool）走同一套配置字段——env 块写一次，两条路径都生效。
+
 ## 配置检查 (没配好时返的友好错误)
 
 如果调用返:
@@ -343,10 +356,9 @@ outline_rev_log { documentId: "<doc-uuid>", limit: 10 }
 }
 ```
 
-可选 2 个字段 (有默认值, 不配也能 work):
+可选 1 个字段 (有默认值, 不配也能 work):
 ```json
 {
-  "mcpEndpoint": "https://your-outline.example.com/mcp",        // 默认同 endpoint host
   "defaultCollectionId": "<UUID>"                              // outline_doc_create 缺省 collectionId 时走这个
 }
 ```

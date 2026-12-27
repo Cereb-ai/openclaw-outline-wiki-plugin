@@ -37,7 +37,6 @@ const api = {
   pluginConfig: {
     apiToken: readBearerToken(),
     endpoint: "https://wiki.dev.cereb.ai/api",
-    mcpEndpoint: "https://wiki.dev.cereb.ai/mcp",
   },
   registerTool(toolOrFactory, opts) {
     // defineToolPlugin registers each tool with `{ name, label, description,

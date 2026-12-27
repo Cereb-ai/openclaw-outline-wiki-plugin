@@ -86,7 +86,6 @@ function readOpenClawOutlineConfig() {
     return {
       apiToken: typeof o.apiToken === "string" ? o.apiToken : void 0,
       endpoint: typeof o.endpoint === "string" ? o.endpoint : void 0,
-      mcpEndpoint: typeof o.mcpEndpoint === "string" ? o.mcpEndpoint : void 0,
       defaultCollectionId: typeof o.defaultCollectionId === "string" ? o.defaultCollectionId : void 0,
     };
   } catch {
@@ -143,13 +142,11 @@ async function main() {
   // Read config: env first, then fallback to openclaw.json plugins config
   let apiToken = process.env.OUTLINE_API_TOKEN || process.env.OUTLINE_TOKEN || "";
   let endpoint = process.env.OUTLINE_ENDPOINT || "";
-  let mcpEndpoint = process.env.OUTLINE_MCP_ENDPOINT || "";
   let defaultCollectionId = process.env.OUTLINE_DEFAULT_COLLECTION_ID || "";
   if (!apiToken || !endpoint) {
     const oc = readOpenClawOutlineConfig();
     if (oc.apiToken) apiToken = oc.apiToken;
     if (oc.endpoint) endpoint = oc.endpoint;
-    if (oc.mcpEndpoint) mcpEndpoint = oc.mcpEndpoint;
     if (oc.defaultCollectionId) defaultCollectionId = oc.defaultCollectionId;
   }
   if (!apiToken || !endpoint) {
@@ -157,7 +154,7 @@ async function main() {
     process.exit(3);
   }
 
-  const cfg = { apiToken, endpoint, mcpEndpoint, defaultCollectionId };
+  const cfg = { apiToken, endpoint, defaultCollectionId };
 
   let result;
   try {
@@ -182,7 +179,7 @@ async function dispatch(
   category: string,
   method: string,
   args: Record<string, unknown>,
-  cfg: { apiToken: string; endpoint: string; mcpEndpoint?: string; defaultCollectionId?: string },
+  cfg: { apiToken: string; endpoint: string; defaultCollectionId?: string },
 ) {
   switch (category) {
     case "doc":
