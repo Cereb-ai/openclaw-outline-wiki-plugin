@@ -2,8 +2,8 @@
 name: outline-wiki
 description: >-
   OpenClaw outline-wiki 知识库原生插件. 提供两条调用路径:
-  1) OpenClaw 原生 tools: 15 个独立 named tool (`outline_doc_*` / `outline_search_query` / `outline_collection_*` / `outline_attachment_upload` / `outline_rev_log`)
-  2) 独立 CLI `outline-tool` (非 OpenClaw 原生 agent 如 codex / 任意 shell, 不依赖 OpenClaw, 方法名与 MCP 100% 对齐: `outline_*` 全名或短 category.method 均可用)
+  1) OpenClaw 原生工具（named tool）: 15 个独立 named tool (`outline_doc_*` / `outline_search_query` / `outline_collection_*` / `outline_attachment_upload` / `outline_rev_log`)
+  2) outline-tool CLI（同一 handler 代码, env-first）: 非 OpenClaw 原生 agent 如 codex / 任意 shell / 沙箱会话, 不依赖 OpenClaw, 方法名与原生工具 100% 对齐: `outline_*` 全名或短 category.method 均可用
   15 个 method, 4 个 category: doc / search / collection / attachment. 当用户说"找 outline 上 XXX 文档"、"读一下 wiki 上的 XXX"、"在 outline 上写一篇 XXX"、"改一下 outline 上 XXX 文档"、"删一下 outline 上的 XXX"、"归档 XXX"、"在 outline 上传一张图片"、"看 outline 文档的修改记录"时触发.
 metadata:
   {
@@ -15,16 +15,17 @@ metadata:
 
 > 本插件提供两条 Outline 调用路径:
 >
-> - **OpenClaw 原生路径 (路径 A)**: OpenClaw 原生 agent 调 15 个 named tool, 通过 `@cereb/outline-wiki-openclaw-plugin` 暴露.
-> - **CLI 工具路径 (路径 B)**: 非 OpenClaw 原生 agent (codex 等, 无 MCP 工具暴露) / 终端 / CI 调 `outline-tool` 二进制 (不依赖 OpenClaw, 共享同一份 handler 代码).
+> - **OpenClaw 原生工具（named tool）路径 (路径 A)**: OpenClaw 原生 agent 调 15 个 named tool, 通过 `@cereb/outline-wiki-openclaw-plugin` 暴露.
+> - **outline-tool CLI 路径 (路径 B)**: 与路径 A 同一份 handler 代码, env-first (优先读 env, 缺则回落 `~/.openclaw/openclaw.json`); 非 OpenClaw 原生 agent (codex 等, 无原生工具暴露) / 终端 / CI 调 `outline-tool` 二进制 (不依赖 OpenClaw).
 >
 > 两者功能完全相同, 走哪条取决于调用方上下文. 方法名 100% 对齐.
+> ⚠️ **沙箱会话走路径 B (outline-tool CLI)**; 网关内 OpenClaw 原生 agent 走路径 A (原生工具 / named tool).
 
 ---
 
 ## 调用形态
 
-### 1) OpenClaw 原生 named tools (路径 A, agent 默认)
+### 1) OpenClaw 原生工具（named tool） (路径 A, agent 默认)
 
 每个 method 是一个独立的 named tool, 参数直接是 method 的 args (flat object). 15 个 tool 列表见下表.
 
@@ -44,9 +45,9 @@ outline_attachment_upload { name: "x.png", url: "<public-url>", documentId: "<do
 outline_rev_log { documentId: "<doc-uuid>", limit: 5 }
 ```
 
-### 2) CLI 二进制 (路径 B — 非 OpenClaw 原生 agent 如 codex / 终端 / CI)
+### 2) outline-tool CLI (路径 B — 非 OpenClaw 原生 agent 如 codex / 终端 / CI / 沙箱会话; 同一 handler 代码, env-first)
 
-**方法名与 MCP 100% 对齐**: `outline_*` 全名 (MCP 名) 或短 `category.method` 都接受, 参数与 MCP 工具完全一致:
+**方法名与原生工具（named tool）100% 对齐**: `outline_*` 全名 (原生工具名) 或短 `category.method` 都接受, 参数与原生工具完全一致:
 ```bash
 outline-tool outline_doc_list '{"limit":2}'
 outline-tool outline_doc_get '{"id":"..."}'
@@ -64,7 +65,7 @@ outline-tool --help
 ```
 退出码: `0`=ok, `2`=JSON 解析错, `3`=dispatch 错, `4`=shape 错, `5`=业务错误.
 
-> ⚠️ 方法名必须用 MCP 名 (`outline_*`) 或短名 (`category.method`), 两者都能直接调用. CLI 只有 15 个方法, 与 MCP 工具一一对应.
+> ⚠️ 方法名必须用原生工具名 (`outline_*`) 或短名 (`category.method`), 两者都能直接调用. CLI 只有 15 个方法, 与原生工具一一对应.
 
 ---
 
@@ -90,7 +91,7 @@ ID 类与分页类参数在**注册 schema** 里声明为 JSON Schema 的 **type
 
 - `limit` / `offset` 的取值范围 (正整数 / 非负整数) 与数字字符串的格式, 现在由 handler (`src/param-normalize.ts`) 校验 — 报错信息是插件自己的错误, 不是 schema 层的 `Invalid arguments`.
 - 因此 **非数字字符串 (`"abc"`) 现在会被明确拒绝**, 不再静默回落默认值 (`limit` → 25). 这是与 v0.5.5 的唯一行为差异: 该值在旧 schema 层同样被拒 (旧 schema 的字符串分支带 numeric pattern), 只是拒绝的位置不同.
-- 两条调用路径 (MCP tool / CLI) 共享同一份 handler 实现, 拒绝行为完全一致.
+- 两条调用路径 (原生工具 named tool / CLI) 共享同一份 handler 实现, 拒绝行为完全一致.
 
 ---
 
@@ -147,7 +148,7 @@ ID 类与分页类参数在**注册 schema** 里声明为 JSON Schema 的 **type
 - `outline_doc_create` / `outline_doc_update` 后想确认调用本身, 用 `summary` (`id` / `revision`) 就够了, 不依赖 `request` 字段回显.
 
 **反断言 (回归保护)**:
-- `tests/response-trim.test.ts`: 19 条 case 断言裁剪后 **任何** 路径下都不带 `text` (含 `request` / `document`), MCP ↔ CLI byte-for-byte 一致; `outline_doc_get` 不变 (仍带 text).
+- `tests/response-trim.test.ts`: 19 条 case 断言裁剪后 **任何** 路径下都不带 `text` (含 `request` / `document`), 原生工具 ↔ CLI byte-for-byte 一致; `outline_doc_get` 不变 (仍带 text).
 - `tests/doc-create.test.ts` / `tests/doc-update.test.ts`: 断言 `request` 仅含 `{title}` / `{id, title}`, 不含 `text` (含严格错误路径).
 - `tests/cli-vs-mcp-parity.test.ts`: CP-2060 parity contract 覆盖 `request` 字段.
 
@@ -311,7 +312,7 @@ outline_rev_log { documentId: "<doc-uuid>", limit: 10 }
 
    **容器块内「仅改 inline mark、文字不变」会被服务端丢弃 (TD-485 实测)**: patch 只去/加 inline mark (粗体 / 斜体 / code), 替换前后文字内容不变, 且目标在**列表 / 引用等容器块**内时, Outline 可能返回 `200 ok:true`、`revision` 仍 +1, 但**正文其实没变** (no-op). 顶级段落内的 mark-only 替换正常落盘. 遇到这种情况不要重试原 patch, 直接改用 `editMode: "replace"` 整篇回写.
 
-8. **`editMode=patch` 护栏 (v0.5.3+)**: 插件现在自带两层护栏, MCP 与 CLI 行为一致.
+8. **`editMode=patch` 护栏 (v0.5.3+)**: 插件现在自带两层护栏, 原生工具与 CLI 行为一致.
 
    - **提交前**: 插件先读一次正文, 要求 `findText` **恰好命中一次** (字面匹配, 非模糊).
      - 命中 0 次 → 直接报错, **不发出 update 调用** (错误里带 `404 not_found` 字样)
@@ -354,12 +355,12 @@ outline_rev_log { documentId: "<doc-uuid>", limit: 10 }
 
 ---
 
-## CLI ↔ MCP 行为对照 (知情性说明)
+## CLI ↔ 原生工具（named tool）行为对照 (知情性说明)
 
-本节面向**调用方** (agent / 终端用户), 用于了解 CLI 与 OpenClaw 原生 named tools 的实际行为一致性, 不是开发约束.
+本节面向**调用方** (agent / 终端用户), 用于了解 CLI 与 OpenClaw 原生工具（named tool）的实际行为一致性, 不是开发约束.
 
-- **路径 A** (OpenClaw 原生): 15 个 named tool (`outline_doc_*` / `outline_search_query` / `outline_collection_*` / `outline_attachment_upload` / `outline_rev_log`)
-- **路径 B** (CLI 二进制): `outline-tool <method>` (MCP 名 `outline_*` 或短 `category.method` 均接受)
+- **路径 A** (OpenClaw 原生工具 / named tool): 15 个 named tool (`outline_doc_*` / `outline_search_query` / `outline_collection_*` / `outline_attachment_upload` / `outline_rev_log`)
+- **路径 B** (outline-tool CLI): `outline-tool <method>` (原生工具名 `outline_*` 或短 `category.method` 均接受)
 
 两条路径下, **方法名、参数/必填项、默认值、fallback、verify 行为** 是一致的 — 你用同一份 args 调任一路径, 期望产出同一份 wire 请求体 (例如 `POST /api/documents.create` body) 和同一份响应.
 

@@ -10,14 +10,14 @@
  * Reads env (OUTLINE_API_TOKEN / OUTLINE_ENDPOINT / OUTLINE_DEFAULT_COLLECTION_ID)
  * the same way as the plugin.
  *
- * Method names are 100% aligned with the OpenClaw MCP tools: both the MCP
- * names (outline_doc_list / outline_search_query / ...) and the short
+ * Method names are 100% aligned with the OpenClaw native tools (named tools):
+ * both the native tool names (outline_doc_list / outline_search_query / ...) and the short
  * category.method names (doc.list / search.query / ...) are accepted.
  *
  * Usage:
  *   outline-tool <method> '<args-json>'
  *
- * Examples (MCP names):
+ * Examples (native tool names):
  *   outline-tool outline_doc_list '{"limit":2}'
  *   outline-tool outline_doc_get '{"id":"..."}'
  *   outline-tool outline_search_query '{"query":"redis sentinel"}'
@@ -56,7 +56,7 @@ import {
   REV_LOG_MAX_LIMIT,
 } from "./param-normalize.js";
 
-// 100% parity with the OpenClaw native MCP tool names (outline_*).
+// 100% parity with the OpenClaw native tool (named tool) names (outline_*).
 const MCP_ALIASES: Record<string, string> = {
   outline_doc_list: "doc.list",
   outline_doc_get: "doc.get",
@@ -100,7 +100,7 @@ async function main() {
     printUsage();
     process.exit(1);
   }
-  const raw = argv[0]; // e.g. "doc.list", "doc list", or MCP name "outline_doc_list"
+  const raw = argv[0]; // e.g. "doc.list", "doc list", or native tool name "outline_doc_list"
   const argsStr = argv.slice(1).join(" ");
 
   if (raw === "--help" || raw === "-h" || argsStr === "--help" || argsStr === "-h") {
@@ -108,13 +108,13 @@ async function main() {
     process.exit(0);
   }
 
-  // Resolve MCP tool name (outline_doc_list) → category.method, else use as-is.
+  // Resolve native tool name (outline_doc_list) → category.method, else use as-is.
   const target = MCP_ALIASES[raw] ?? raw;
 
   // parse "<category>.<method>" or "<category> <method>"
   const parts = target.split(/[. ]/);
   if (parts.length < 2) {
-    console.error(`outline-tool: invalid target "${raw}". Use <category>.<method> or the MCP tool name (outline_doc_list etc).`);
+    console.error(`outline-tool: invalid target "${raw}". Use <category>.<method> or the native tool name (outline_doc_list etc).`);
     process.exit(2);
   }
   const category = parts[0];
@@ -213,7 +213,7 @@ async function dispatchDoc(
       // CP-2559: includeArchived defaults to false — Outline's
       // `documents.list` already defaults to excluding archived docs
       // server-side, but we re-enforce client-side for parity with the
-      // MCP tool + consistency across outline versions.
+      // native tool + consistency across outline versions.
       const includeArchived =
         typeof args.includeArchived === "boolean" ? args.includeArchived : false;
       const limit = normalizeLimit(args.limit, {
@@ -247,7 +247,7 @@ async function dispatchDoc(
         return textResult({ error: `documents.list failed: ${(err).message}` });
       }
       // CP-2379: strip `text` (full markdown body) from every doc — see
-      // trimDocBody in src/index.ts. CLI parity with the MCP tool.
+      // trimDocBody in src/index.ts. CLI parity with the native tool.
       // CP-2559: defensive client-side archive filter + archivedAt metadata.
       let trimmedDocs = Array.isArray(data?.data)
         ? data.data.map(trimDocBody)
@@ -330,13 +330,13 @@ async function dispatchDoc(
       }
       // CP-2379: round-trip trim — don't echo the full markdown body. The
       // agent just sent `text`; it doesn't need to receive it back. Keep
-      // the trimmed document for navigation (matches the MCP path's
+      // the trimmed document for navigation (matches the native tool path's
       // `document` shape post-trim; `summary` is the convenience subset).
       return textResult({
         ok: true,
         method: "documents.create",
         // CP-2395: trim request echo too — mirror src/index.ts
-        // `trimCreateRequest`. Keeps MCP ↔ CLI byte-for-byte identical on
+        // `trimCreateRequest`. Keeps native tool ↔ CLI byte-for-byte identical on
         // `request` shape (CP-2060 parity contract).
         request: trimCreateRequest(body),
         document: created ? trimDocBody(created) : null,
@@ -471,10 +471,10 @@ async function dispatchDoc(
         ok: true,
         method: "documents.update",
         // CP-2395: trim request echo too — mirror src/index.ts
-        // `trimUpdateRequest`. Keeps MCP ↔ CLI byte-for-byte identical.
+        // `trimUpdateRequest`. Keeps native tool ↔ CLI byte-for-byte identical.
         request: trimUpdateRequest(body),
         // CP-2379: round-trip trim — see doc.create for the rationale.
-        // Matches the MCP path's `document` shape post-trim.
+        // Matches the native tool path's `document` shape post-trim.
         document: updated ? trimDocBody(updated) : null,
         summary: updated
           ? {
@@ -576,7 +576,7 @@ async function dispatchCollection(
     // `archivedAt` for us to filter on — so the server-side default already
     // handles exclusion. We accept the flag for API symmetry with
     // `outline_search_query` / `outline_doc_list`, but it currently has no
-    // effect (documented in the MCP tool description).
+    // effect (documented in the native tool description).
     const includeArchived =
       typeof args.includeArchived === "boolean" ? args.includeArchived : false;
     // CP-3752: `id` accepts a string or an integer and is trimmed;
@@ -693,7 +693,7 @@ async function dispatchSearch(
     return textResult({ error: `documents.search failed: ${(err).message}` });
   }
   // CP-2379: strip `document.text` from each hit — see trimSearchHit in
-  // src/index.ts. CLI parity with the MCP tool.
+  // src/index.ts. CLI parity with the native tool.
   // CP-2559: defensive client-side archive filter + archivedAt metadata
   // (trimSearchHit / trimDocBody pass through `archivedAt`).
   let hits = Array.isArray(data?.data)
@@ -768,7 +768,7 @@ async function dispatchAttachment(
     // CP-2499/2505 (Fix B): outline's createFromUrl endpoint happily returns a
     // row with `size: "0"` when the source URL is unreachable (404 / DNS fail /
     // network error). The CLI must NOT silently report ok:true in that case —
-    // mirror src/index.ts attachmentUpload semantics so MCP and CLI stay in
+    // mirror src/index.ts attachmentUpload semantics so native tool and CLI stay in
     // sync. Treat empty / "0" / 0 / missing `size` as an empty-attachment error.
     const rawSize = attachment?.size;
     const sizeIsEmpty =
@@ -941,11 +941,11 @@ function textResult(data: Record<string, unknown>): { content: { type: string; t
 }
 
 // CP-3752: pagination / ID normalization now lives in
-// `src/param-normalize.ts` and is shared with the MCP path
+// `src/param-normalize.ts` and is shared with the native tool path
 // (`src/index.ts`) so the two call paths cannot drift.
 
 // CP-2379 trim helpers — mirror src/index.ts `trimDocBody` / `trimSearchHit`
-// so the CLI and MCP tool produce byte-for-byte identical response shapes.
+// so the CLI and native tool produce byte-for-byte identical response shapes.
 // Navigation metadata kept: id, title, url, urlId, collectionId, updatedAt,
 // archivedAt (CP-2559 — null for live docs, ISO timestamp for archived).
 // `text` (full markdown body) is the only field stripped.
@@ -971,7 +971,7 @@ function trimSearchHit(hit) {
 }
 
 // CP-2395: request-echo trim helpers — mirror src/index.ts
-// `trimCreateRequest` / `trimUpdateRequest` so the CLI and MCP tool produce
+// `trimCreateRequest` / `trimUpdateRequest` so the CLI and native tool produce
 // byte-for-byte identical `request` shapes (CP-2060 parity contract).
 // Strip the full markdown body (`text`) plus other heavy input fields
 // (`collectionId`, `parentDocumentId`, `publish`, `editMode`) — keep only
@@ -1052,8 +1052,8 @@ function printUsage() {
     "",
     `Categories: ${cats}`,
     "",
-    "Methods (15, 100% aligned with MCP tools — MCP names or short names both accepted):",
-    "  MCP name          short name",
+    "Methods (15, 100% aligned with OpenClaw native tools (named tools) — outline_* tool names or short names both accepted):",
+    "  native tool name   short name",
     "  outline_doc_list        doc.list",
     "  outline_doc_get         doc.get",
     "  outline_doc_create      doc.create",

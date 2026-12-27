@@ -2,13 +2,13 @@
  * outline-wiki OpenClaw native plugin
  *
  * 0.4.0 migration: switched from a single dispatcher tool `outline_wiki`
- * (definePluginEntry) to 13 independent named tools (defineToolPlugin).
+ * (definePluginEntry) to 15 independent named tools (defineToolPlugin).
  * Each tool's parameters are a flat TypeBox object of the method's args,
  * and OpenClaw's tool-discovery manifest reads the static metadata without
  * loading this runtime code. Same handler logic, one tool per outline
  * category.method (no more `{category, method, args}` envelope).
  *
- * Tool inventory (13):
+ * Tool inventory (15):
  *   - outline_doc_list           — list documents (metadata only — `text` stripped, see CP-2379)
  *   - outline_doc_get            — single document + full markdown body
  *   - outline_doc_create         — create a new document (publish=true default; accepts parentDocumentId; response echoes summary only — no `document.text` round-trip)
@@ -20,6 +20,8 @@
  *   - outline_search_query       — full-text search (per-hit `document.text` stripped — keep ranking/context + nav metadata)
  *   - outline_collection_list    — list all collections
  *   - outline_collection_documents — list documents in a collection
+ *   - outline_collection_create  — create a collection (default permission read_write)
+ *   - outline_collection_update  — update collection fields
  *   - outline_rev_log            — revision metadata (name/timestamp/author) for a document (no body text)
  *   - outline_attachment_upload  — upload via S3 presigned POST (url OR local path)
  *
@@ -227,7 +229,7 @@ export default defineToolPlugin({
   id: PLUGIN_ID,
   name: "Outline Wiki",
   description:
-    "Native Outline Wiki knowledge-base integration for OpenClaw. 15 named tools (one per outline category.method) replace the 0.3.x single-dispatcher `outline_wiki` tool: outline_doc_{list,get,create,update,delete,archive,restore,move}, outline_search_query, outline_collection_{list,documents,create,update}, outline_rev_log, outline_attachment_upload. Two invocation paths: native OpenClaw agents call these MCP tools directly; non-native agents (e.g. codex) use the outline-tool binary with the SAME method names (outline_* or short category.method) — see skills/outline-wiki/SKILL.md. `outline_doc_create` / `outline_doc_move` accept optional `parentDocumentId`. `outline_doc_update` rejects `parentDocumentId` with a fail-fast error (use `outline_doc_move` to reparent — see SKILL.md 避坑清单 15), and accepts an optional `changelog` string that is written to the latest revision's `name` field (best-effort, non-fatal).",
+    "Native Outline Wiki knowledge-base integration for OpenClaw. 15 named tools (one per outline category.method) replace the 0.3.x single-dispatcher `outline_wiki` tool: outline_doc_{list,get,create,update,delete,archive,restore,move}, outline_search_query, outline_collection_{list,documents,create,update}, outline_rev_log, outline_attachment_upload. Two invocation paths: native OpenClaw agents call these OpenClaw native tools (named tools) directly; non-native agents (e.g. codex) and sandbox sessions use the outline-tool CLI (same handler code, env-first) with the SAME method names (outline_* or short category.method) — see skills/outline-wiki/SKILL.md. `outline_doc_create` / `outline_doc_move` accept optional `parentDocumentId`. `outline_doc_update` rejects `parentDocumentId` with a fail-fast error (use `outline_doc_move` to reparent — see SKILL.md 避坑清单 15), and accepts an optional `changelog` string that is written to the latest revision's `name` field (best-effort, non-fatal).",
   configSchema,
   activation: { onStartup: true },
   tools: (tool) => [
@@ -312,7 +314,7 @@ export default defineToolPlugin({
         "- `append` — append `text` to the end of the document. Cheap (caller sends only the delta); preferred for adding new sections.\n" +
         "- `prepend` — prepend `text` to the start of the document. Cheap; preferred for adding a header block above existing content.\n" +
         "- `patch` — find `findText` in the existing document and replace it with `text`. Cheapest for in-place edits (caller sends only the changed region). **Requires `findText`**; server returns `400 validation_error: findText is required when using patch editMode` when missing, or `404 not_found` when `findText` does not match — never silently replaces the whole document. Use `outline_doc_get` first to read the current body and pick an exact, unique substring.\n\n" +
-        "**CP-3689 patch guardrail** (applies to `editMode=patch` only; MCP and CLI behave identically):\n" +
+        "**CP-3689 patch guardrail** (applies to `editMode=patch` only; native tool and CLI behave identically):\n" +
         "- PRE-submit: the plugin reads the current body and requires `findText` to match EXACTLY ONCE (literal, non-fuzzy). 0 matches or >1 matches → the call fails with a clear error and **no `documents.update` request is sent**. The server replaces only the FIRST occurrence, so a duplicated anchor would otherwise edit the wrong region silently.\n" +
         "- POST-submit: the plugin reads the body back and compares the changed region with the submitted text. A mismatch is reported in `warnings[]` plus `patchVerification` (`verified: false` + `storedRegion` = what the server actually stored). Routine server-side markdown normalization (e.g. `_italic_` → `*italic*`) is reported as `verified: true, normalized: true` — it is NOT an error.\n" +
         "- POST-submit no-op: if the body is byte-for-byte unchanged (the server still bumps `revision` when it drops a mark-only patch inside a list/blockquote container block) or the submitted text merely matches unchanged text elsewhere, the result is `verified: false, noop: true` with a warning telling you to use `editMode: \"replace\"` — `revision` alone is NOT evidence that the change landed.\n" +
@@ -725,7 +727,7 @@ async function docGet(
   }
 
   // Single-step: documents.info already returns metadata + the full markdown
-  // body in `data.text`. The legacy mcporter path forced a second
+  // body in `data.text`. The legacy single-dispatcher path forced a second
   // documents.export call to get the body; the plugin hides that dance.
   // If a future outline revision returns `text=null` for some documents,
   // fall back to documents.export; until then no extra round trip needed.
@@ -2011,7 +2013,7 @@ function textResult(data: unknown): {
 // those bodies dominate the toolResult payload — at one planning workload,
 // a single `outline_search_query` (limit=3) returned ~50k chars because
 // every hit carried a 10k+ char body. We trim those bodies uniformly here
-// so the MCP and CLI callers share the same shape. The agent must call
+// so the native-tool and CLI callers share the same shape. The agent must call
 // `outline_doc_get` explicitly to fetch a body — that call is intentionally
 // left untouched (single-shot metadata + body, no second `documents.export`
 // round-trip) because fetching a body is the legitimate use case.
