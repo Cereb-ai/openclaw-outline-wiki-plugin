@@ -9,7 +9,7 @@
  * / `must be integer`) before the plugin ever ran.
  *
  * This module centralizes the lenient-but-safe normalization that BOTH
- * call paths share (the OpenClaw MCP tools in `src/index.ts` and the
+ * call paths share (the OpenClaw native tools (named tools) in `src/index.ts` and the
  * `outline-tool` CLI in `src/cli.ts`):
  *
  *   - ID parameters (`id`, `collectionId`, `parentDocumentId`,

@@ -9,11 +9,11 @@ OpenClaw native plugin for Outline Wiki knowledge bases — exposes **15 named t
 ## Features
 
 - **15 named tools** covering documents, search, collections, attachments, and revision history.
-- **Two invocation paths** — call as an OpenClaw named tool, or use the bundled `outline-tool` CLI from OpenCode, a terminal, or CI.
-- **CLI ↔ MCP aligned behavior** — every method's parameters, defaults, fallbacks, and verify behavior are consistent between the OpenClaw tool and the CLI (e.g. `outline_search_query.limit` defaults to `25`, `outline_doc_create.collectionId` falls back to `defaultCollectionId` config, post-create verify via `documents.info`). See `skills/outline-wiki/SKILL.md` for the behavior table.
+- **Two invocation paths** — call as an OpenClaw native tool (named tool), or use the bundled `outline-tool` CLI (same handler code, env-first) from OpenCode, a terminal, CI, or a sandbox session.
+- **CLI ↔ native tool aligned behavior** — every method's parameters, defaults, fallbacks, and verify behavior are consistent between the OpenClaw native tool (named tool) and the CLI (e.g. `outline_search_query.limit` defaults to `25`, `outline_doc_create.collectionId` falls back to `defaultCollectionId` config, post-create verify via `documents.info`). See `skills/outline-wiki/SKILL.md` for the behavior table.
 - **Document hierarchy** — `outline_doc_create` and `outline_doc_move` accept an optional `parentDocumentId` to nest a document under a parent in the same call.
 - **Fail-fast on missing config** — clear error messages, never silent fallback.
-- **Lenient parameter types** — ID parameters accept `string | number` (trimmed) and pagination accepts `number | numeric string` (clamped to the Outline API maximum) on both the MCP and the CLI path, so a wrong guess at the parameter type no longer dead-ends at the schema layer. Content parameters stay strict.
+- **Lenient parameter types** — ID parameters accept `string | number` (trimmed) and pagination accepts `number | numeric string` (clamped to the Outline API maximum) on both the OpenClaw native tool (named tool) path and the CLI path, so a wrong guess at the parameter type no longer dead-ends at the schema layer. Content parameters stay strict.
 - **Single round-trip** — `outline_doc_get` already returns the full markdown body in `data.text`; no second `documents.export` call needed.
 
 ## Tools
@@ -47,9 +47,9 @@ Four high-frequency handlers strip the full markdown body (`text`) from their to
 - `outline_doc_create` / `outline_doc_update` — round-trip trim: the agent just sent the body via `text`, so it does NOT come back in `document.text`. Trimmed `document` (nav metadata) + the convenience `summary` (`id` / `title` / `url` / `urlId` / `revision` / `publishedAt` or `updatedAt`) are returned instead.
 - `outline_doc_get` is intentionally NOT trimmed — that's the canonical "fetch the body" call.
 
-The CLI (`outline-tool`) shares the same trim helpers (`trimDocBody` / `trimSearchHit` in `src/cli.ts`), so MCP and CLI byte-for-byte parity on response shape is preserved (`tests/cli-vs-mcp-parity.test.ts` + `tests/response-trim.test.ts` enforce this).
+The CLI (`outline-tool`) shares the same trim helpers (`trimDocBody` / `trimSearchHit` in `src/cli.ts`), so native-tool and CLI byte-for-byte parity on response shape is preserved (`tests/cli-vs-mcp-parity.test.ts` + `tests/response-trim.test.ts` enforce this).
 
-Regression tests: `tests/response-trim.test.ts` — 14 cases asserting no `text` round-trips, MCP ↔ CLI parity on every trimmed handler.
+Regression tests: `tests/response-trim.test.ts` — 14 cases asserting no `text` round-trips, native-tool ↔ CLI parity on every trimmed handler.
 
 ## Installation
 
@@ -130,10 +130,10 @@ outline_attachment_upload { name: "x.png", url: "<public-url>", documentId: "<do
 
 **Standalone CLI** `outline-tool` (for OpenCode, terminal, CI):
 
-The CLI accepts the same method names as the MCP tools (`outline_*` long names or short `category.method`), the same parameters, the same defaults, the same fallbacks, and the same verify behavior. **Same args, same wire body, same response** — see "CLI ↔ MCP behavior" below.
+The CLI accepts the same method names as the OpenClaw native tools (named tools) (`outline_*` long names or short `category.method`), the same parameters, the same defaults, the same fallbacks, and the same verify behavior. **Same args, same wire body, same response** — see "CLI ↔ native tool behavior" below.
 
 ```bash
-# MCP names (preferred — match OpenClaw tool names verbatim)
+# native tool names (preferred — match OpenClaw named tool names verbatim)
 outline-tool outline_doc_list '{"limit":2}'
 outline-tool outline_doc_get '{"id":"..."}'
 outline-tool outline_search_query '{"query":"redis sentinel"}'
@@ -155,7 +155,7 @@ outline-tool attachment.upload '{"name":"x.png","url":"https://...","documentId"
 
 Exit codes: `0` = success, `2` = JSON parse error, `3` = dispatch error, `4` = shape error, `5` = business error.
 
-### CLI ↔ MCP behavior
+### CLI ↔ native tool behavior
 
 For your awareness as a caller: the OpenClaw named tool and the `outline-tool` CLI share the same handler code, so the following behaviors are aligned between the two paths:
 
